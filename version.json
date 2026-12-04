@@ -1,9 +1,15 @@
 {
  "signal": {
   "min": 0,
-  "latest": 308,
-  "version_name": "1.0.308",
-  "built_at": "2026-12-03 23:31 UTC",
-  "note": ""
+  "latest": 309,
+  "version_name": "1.0.309",
+  "built_at": "2026-12-04 01:58 UTC",
+  "note": "",
+  "history": [
+   {
+    "v": 309,
+    "at": "2026-12-04T01:58:25Z"
+   }
+  ]
  }
 }

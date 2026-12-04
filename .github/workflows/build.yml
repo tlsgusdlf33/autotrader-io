@@ -867,9 +867,16 @@ jobs:
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
         continue-on-error: true
         env:
-          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          PLAY_TRACK: ${{ vars.PLAY_TRACK }}
-          PLAY_FRACTION: ${{ vars.PLAY_FRACTION }}
+          # ⚠️ 앱 이름을 **여기서 넘긴다.** 다른 앱도 쓰게 될 때를 대비해
+          #    스크립트에 박아두지 않는다.
+          PLAY_PACKAGE: com.shin.signalalert
+          # ⚠️ 이름 앞에 SIGNAL_ 이 붙은 것을 먼저 본다. 공개 저장소를
+          #    다른 앱과 같이 쓰게 되면 PLAY_TRACK 하나로 두 앱이 동시에
+          #    production 으로 나가버린다.
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.SIGNAL_PLAY_SERVICE_ACCOUNT_JSON
+                                         || secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          PLAY_TRACK: ${{ vars.SIGNAL_PLAY_TRACK || vars.PLAY_TRACK }}
+          PLAY_FRACTION: ${{ vars.SIGNAL_PLAY_FRACTION || vars.PLAY_FRACTION }}
         run: |
           set -e
           if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
@@ -907,8 +914,9 @@ jobs:
           # ⚠️ 강제 업데이트를 **저절로** 올리는 것은 스토어로 새 판이
           #    실제로 나갈 때만 뜻이 있다. 안 나가는데 선만 올리면
           #    사용자 앱이 열리지 않는다 — 그래서 트랙을 같이 본다.
-          PLAY_TRACK: ${{ vars.PLAY_TRACK }}
-          FORCE_AFTER_DAYS: ${{ vars.FORCE_AFTER_DAYS }}
+          PLAY_TRACK: ${{ vars.SIGNAL_PLAY_TRACK || vars.PLAY_TRACK }}
+          FORCE_AFTER_DAYS: ${{ vars.SIGNAL_FORCE_AFTER_DAYS
+                                || vars.FORCE_AFTER_DAYS }}
         run: |
           set -e
           # 지금 번호판을 먼저 받아온다(지난 판들의 날짜가 거기 있다).

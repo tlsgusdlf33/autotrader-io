@@ -960,6 +960,19 @@ jobs:
               hist.append({"v": n, "at": now.strftime("%Y-%m-%dT%H:%M:%SZ")})
           hist = sorted(hist, key=lambda h: h["v"])[-30:]
 
+          # ⚠️ **번호판의 latest 를 뒤로 되돌리지 않는다.**
+          #    빌드가 두 길로 돌고 있어서(이 저장소와 다른 경로) 실행
+          #    번호가 서로 다르다. 작은 쪽이 나중에 쓰면 번호판이
+          #    1.0.382 → 1.0.309 로 **뒷걸음친다.** 그러면 이미 382 를
+          #    쓰는 사람에게는 "최신" 으로 보여 업데이트가 영영 안 뜬다
+          #    (2026-12-04에 실제로 그 상태였다).
+          prev_latest = 0
+          try:
+              prev_latest = int(prev.get("latest") or 0)
+          except (TypeError, ValueError):
+              prev_latest = 0
+          latest = max(n, prev_latest)
+
           # ── 손으로 올린 선 (급할 때) ─────────────────────────────
           manual = int(d.get("signal_min", 0) or 0)
 
@@ -985,12 +998,12 @@ jobs:
 
           # ⚠️ 지금 판보다 높은 선은 **절대** 쓰지 않는다. 받을 수 있는
           #    판이 없는데 막으면 모두의 앱이 닫힌다.
-          floor = min(max(manual, auto), n)
+          floor = min(max(manual, auto), latest)
 
           print(json.dumps({"signal": {
               "min": floor,
-              "latest": n,
-              "version_name": f"1.0.{n}",
+              "latest": latest,
+              "version_name": f"1.0.{latest}",
               "built_at": now.strftime("%Y-%m-%d %H:%M UTC"),
               "note": str(d.get("note", "")),
               "history": hist,

@@ -923,6 +923,16 @@ jobs:
           OLD=$(gh api "repos/tlsgusdlf33/autotrader-io/contents/version.json" \
                   --jq .content 2>/dev/null | base64 -d 2>/dev/null || echo "{}")
           printf '%s' "$OLD" > old-version.json
+          # ⚠️ **릴리스에 실제로 올라간 판**을 같이 본다. 빌드가 두 길로
+          #    돌아서 내 실행 번호가 늘 최신이 아니다 — 내 번호만 믿으면
+          #    번호판이 릴리스보다 뒤처지고, 그 판을 쓰는 사람에게는
+          #    업데이트가 영영 안 뜬다(2026-12-04·12-05에 연달아 그랬다).
+          REL=$(gh api "repos/${SRC_REPO}/releases/tags/latest" \
+                  --jq '.assets[].name' 2>/dev/null \
+                | sed -n 's/^signal-1\.0\.\([0-9][0-9]*\)-.*\.aab$/\1/p' \
+                | sort -n | tail -1)
+          echo "릴리스에 올라간 판: ${REL:-못 읽음}"
+          export RELEASE_NO="${REL:-0}"
           python3 - <<'PY' > version.json
           import datetime
           import json
@@ -943,6 +953,12 @@ jobs:
           # ── 지난 판들의 날짜를 들고 다닌다 ────────────────────────
           # ⚠️ 이게 있어야 "며칠 전 판" 을 알 수 있다. 서버가 없으니
           #    번호판 자체가 기록이다.
+          def _num(v):
+              try:
+                  return int(v)
+              except (TypeError, ValueError):
+                  return 0
+
           # ⚠️ 망가진 줄 하나로 이 단계가 죽으면 번호판이 **옛것으로 남는다.**
           #    숫자로 못 읽는 줄은 그냥 버린다(검사에서 실제로 걸렸다).
           hist = []
@@ -956,8 +972,10 @@ jobs:
               at_s = str(h.get("at") or "")
               if v > 0 and at_s:
                   hist.append({"v": v, "at": at_s})
-          if not any(h["v"] == n for h in hist):
-              hist.append({"v": n, "at": now.strftime("%Y-%m-%dT%H:%M:%SZ")})
+          stamp = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+          for v in {n, _num(os.environ.get("RELEASE_NO"))}:
+              if v > 0 and not any(h["v"] == v for h in hist):
+                  hist.append({"v": v, "at": stamp})
           hist = sorted(hist, key=lambda h: h["v"])[-30:]
 
           # ⚠️ **번호판의 latest 를 뒤로 되돌리지 않는다.**
@@ -966,12 +984,9 @@ jobs:
           #    1.0.382 → 1.0.309 로 **뒷걸음친다.** 그러면 이미 382 를
           #    쓰는 사람에게는 "최신" 으로 보여 업데이트가 영영 안 뜬다
           #    (2026-12-04에 실제로 그 상태였다).
-          prev_latest = 0
-          try:
-              prev_latest = int(prev.get("latest") or 0)
-          except (TypeError, ValueError):
-              prev_latest = 0
-          latest = max(n, prev_latest)
+          prev_latest = _num(prev.get("latest"))
+          rel_no = _num(os.environ.get("RELEASE_NO"))
+          latest = max(n, prev_latest, rel_no)
 
           # ── 손으로 올린 선 (급할 때) ─────────────────────────────
           manual = int(d.get("signal_min", 0) or 0)

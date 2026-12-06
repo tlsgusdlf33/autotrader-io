@@ -880,8 +880,18 @@ jobs:
         run: |
           set -e
           if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
-            echo "PLAY_SERVICE_ACCOUNT_JSON 이 없습니다 — 스토어 업로드를 건너뜁니다."
-            echo "(docs/플레이-자동업로드.md 를 보고 한 번만 설정하면 켜집니다)"
+            {
+              echo "## ⚠️ 스토어 업로드가 꺼져 있습니다"
+              echo
+              echo "이 판은 **플레이스토어로 가지 않습니다.** 스토어로 앱을 깐"
+              echo "사용자들에게는 업데이트가 전달되지 않습니다."
+              echo
+              echo "켜려면 **한 번만** 설정하시면 됩니다(그 뒤로는 영원히 자동):"
+              echo "\`docs/플레이-자동업로드.md\`"
+              echo
+              echo "필요한 것: 비밀값 \`SIGNAL_PLAY_SERVICE_ACCOUNT_JSON\`"
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::스토어 업로드가 꺼져 있습니다 — 이 판은 사용자에게 가지 않습니다. docs/플레이-자동업로드.md 참고."
             exit 0
           fi
           pip install -q google-auth >/dev/null 2>&1 || true
@@ -889,7 +899,20 @@ jobs:
           if [ -z "$AAB" ]; then
             echo "업로드용 AAB 가 없습니다 — 건너뜁니다."; exit 0
           fi
-          python3 tools/play_upload.py "$AAB"
+          python3 tools/play_upload.py "$AAB" | tee play.log
+          {
+            echo "## 플레이스토어"
+            echo
+            sed 's/^/- /' play.log
+            if grep -q "^✅" play.log; then
+              echo
+              echo "트랙: \`${PLAY_TRACK:-internal}\`."
+              if [ "${PLAY_TRACK:-internal}" != "production" ]; then
+                echo "⚠️ **진짜 사용자에게는 아직 안 갑니다.** 변수"
+                echo "\`SIGNAL_PLAY_TRACK=production\` 을 넣으시면 20%씩 나갑니다."
+              fi
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # ── 공개 '번호판' ────────────────────────────────────────────
       # ⚠️ 왜 필요한가: 플레이스토어로 깔린 앱은 **스토어만** 바꿀 수 있다.

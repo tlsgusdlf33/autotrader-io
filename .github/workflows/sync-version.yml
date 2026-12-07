@@ -1,16 +1,19 @@
-# 번호판(version.json)을 **릴리스와 맞춘다**
+# 번호판(version.json)을 **릴리스·플레이와 맞춘다**
 #
 # 왜 이것만 따로 도는가
-#   빌드가 한 길이 아니다. 다른 경로에서 만든 판도 릴리스에 올라가는데,
-#   그쪽은 번호판을 고치지 않는다. 그래서 번호판이 릴리스보다 뒤처졌고
-#   (12-04 382/309, 12-05 390/382, 12-06 397/390 — 사흘 연속),
-#   ⚠️ 그 판을 쓰는 사람에게는 **업데이트가 영영 안 뜬다.**
-#   빌드를 다시 돌리는 건 25분이고, 이건 몇 초다.
+#   빌드가 한 길이 아니다. 비공개 저장소에서 돈 빌드는 **공개 저장소에
+#   쓸 권한이 없다**(AUTOTRADER_TOKEN 은 비공개 저장소만 본다 — 쓰면
+#   403). 그래서 그쪽 빌드가 플레이에 올려도 번호판은 그대로 뒤처졌고
+#   (12-04 382/309, 12-05 390/382, 12-06 397/390 — 사흘 연속,
+#   12-07 422/412), ⚠️ 그 판을 쓰는 사람에게는 **업데이트가 영영 안
+#   뜬다.** 이 워크플로는 공개 저장소에서 도니 쓸 수 있다.
 #
 # ⚠️ 번호를 **뒤로 되돌리지 않는다.** 릴리스가 더 낮아 보이면(자산이
 #    아직 안 올라왔을 때) 그냥 둔다.
-# ⚠️ min(강제 업데이트 선)은 **건드리지 않는다.** 그건 빌드와 사람이
-#    정한다 — 여기서 손대면 사용자 앱이 닫힐 수 있다.
+# ⚠️ min(강제 업데이트 선)은 **플레이에 24시간 이상 깔려 있는 판까지만**
+#    올린다. 올린 지 얼마 안 된 판으로 막으면 받을 데가 없는데 모두의
+#    앱이 닫힌다. 손으로 급히 올리실 때는 비공개 저장소의
+#    version-floor.json 의 signal_min 을 쓰시면 이 규칙과 무관하게 막힌다.
 name: 번호판을 릴리스와 맞추기
 
 on:
@@ -28,61 +31,114 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 릴리스를 보고 번호판 고치기
+      - name: 릴리스·플레이를 보고 번호판 고치기
         env:
           GH_TOKEN: ${{ secrets.AUTOTRADER_TOKEN || secrets.GITHUB_TOKEN }}
           SRC_REPO: tlsgusdlf33/autotrader
+          PLAY_PACKAGE: com.shin.signalalert
+          PLAY_TRACK: production
+          PLAY_LIVE_HOURS: ${{ vars.SIGNAL_PLAY_LIVE_HOURS || vars.PLAY_LIVE_HOURS }}
         run: |
           set -e
           REL=$(gh api "repos/${SRC_REPO}/releases/tags/latest" \
                   --jq '.assets[].name' 2>/dev/null \
                 | sed -n 's/^signal-1\.0\.\([0-9][0-9]*\)-.*\.aab$/\1/p' \
                 | sort -n | tail -1)
-          if [ -z "$REL" ]; then
-            echo "::warning::릴리스에서 판 번호를 못 읽었습니다 — 그냥 둡니다."
-            exit 0
+          echo "릴리스: ${REL:-못 읽음}"
+
+          # ── 플레이에 깔려 있는 판을 묻는다 ────────────────────────
+          # ⚠️ 비밀값을 **로그에 쓰기 전에** 가린다. 비공개 저장소의
+          #    파일에서 받아오고, 다 쓰면 지운다.
+          mkdir -p tools
+          gh api "repos/${SRC_REPO}/contents/tools/play_live.py" \
+            --jq .content 2>/dev/null | base64 -d > tools/play_live.py || true
+          gh api "repos/${SRC_REPO}/contents/tools/play_upload.py" \
+            --jq .content 2>/dev/null | base64 -d > tools/play_upload.py || true
+          gh api "repos/${SRC_REPO}/contents/secrets/play.json" \
+            --jq .content 2>/dev/null | base64 -d > play.json || true
+          if [ -s play.json ]; then
+            echo "::add-mask::$(python3 -c "import json;print(json.load(open('play.json'))['private_key'])" 2>/dev/null || true)"
+            PLAY_SERVICE_ACCOUNT_JSON=$(cat play.json); export PLAY_SERVICE_ACCOUNT_JSON
           fi
-          echo "릴리스: $REL"
-          CHANGED=$(REL="$REL" python3 - <<'PY'
+          LIVE=$(python3 tools/play_live.py 2>/dev/null | head -1 || echo 0)
+          rm -f play.json
+          echo "플레이 production: ${LIVE:-0}"
+
+          # ── 손으로 올린 선 ───────────────────────────────────────
+          MANUAL=$(gh api "repos/${SRC_REPO}/contents/version-floor.json" \
+                     --jq .content 2>/dev/null | base64 -d \
+                   | python3 -c "import json,sys;print(int(json.load(sys.stdin).get('signal_min',0) or 0))" 2>/dev/null || echo 0)
+          echo "손으로 올린 선: ${MANUAL:-0}"
+
+          CHANGED=$(REL="${REL:-0}" LIVE="${LIVE:-0}" MANUAL="${MANUAL:-0}" python3 - <<'PY'
           import datetime
           import json
           import os
           import pathlib
 
-          rel = int(os.environ["REL"])
+          now = datetime.datetime.now(datetime.timezone.utc)
+          stamp = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+          def num(v):
+              try:
+                  return int(v)
+              except (TypeError, ValueError):
+                  return 0
+
+          rel, live, manual = (num(os.environ.get(k)) for k in ("REL", "LIVE", "MANUAL"))
           p = pathlib.Path("version.json")
           d = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+          before = json.dumps(d, ensure_ascii=False, sort_keys=True)
           sig = d.setdefault("signal", {})
-          try:
-              cur = int(sig.get("latest") or 0)
-          except (TypeError, ValueError):
-              cur = 0
+
           # ⚠️ 뒤로 되돌리지 않는다.
-          if rel <= cur:
-              print("no")
-              raise SystemExit(0)
-          sig["latest"] = rel
-          sig["version_name"] = f"1.0.{rel}"
+          latest = max(num(sig.get("latest")), rel)
+          sig["latest"] = latest
+          sig["version_name"] = f"1.0.{latest}"
+
           hist = {}
           for h in sig.get("history") or []:
               try:
                   hist[int(h["v"])] = {"v": int(h["v"]), "at": str(h["at"])}
               except Exception:                              # noqa: BLE001
                   continue
-          hist[rel] = {"v": rel, "at": datetime.datetime.now(
-              datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+          if rel > 0 and rel not in hist:
+              hist[rel] = {"v": rel, "at": stamp}
           sig["history"] = [hist[k] for k in sorted(hist)][-30:]
+
+          # ── 그 판이 **언제부터** 깔 수 있었나 ────────────────────
+          # ⚠️ 플레이는 올리는 순간 'completed 100%' 가 된다. 심사와 실제
+          #    배포에는 몇 시간~며칠 걸린다. 올린 지 얼마 안 된 판으로
+          #    막으면 **아무도 받을 수 없는데 모두의 앱이 닫힌다.**
+          hours = num(os.environ.get("PLAY_LIVE_HOURS")) or 24
+          live_no, live_since = num(sig.get("live_no")), str(sig.get("live_since") or "")
+          if live != live_no or not live_since:
+              live_no, live_since = live, stamp
+          try:
+              since = datetime.datetime.strptime(
+                  live_since, "%Y-%m-%dT%H:%M:%SZ").replace(
+                  tzinfo=datetime.timezone.utc)
+          except Exception:                                  # noqa: BLE001
+              since, live_since = now, stamp
+          ripe = live if (now - since) >= datetime.timedelta(hours=hours) else 0
+          sig["live_no"], sig["live_since"] = live_no, live_since
+
+          # ⚠️ 받을 수 있는 판보다 높은 선은 **절대** 쓰지 않는다.
+          sig["min"] = min(max(manual, ripe), latest)
+
           p.write_text(json.dumps(d, ensure_ascii=False, indent=1) + "\n",
                        encoding="utf-8")
-          print("yes")
+          print("yes" if json.dumps(d, ensure_ascii=False, sort_keys=True) != before else "no")
           PY
           )
           if [ "$CHANGED" != "yes" ]; then
             echo "이미 맞습니다 — 고칠 것 없음."; exit 0
           fi
+          MIN=$(python3 -c "import json;print(json.load(open('version.json'))['signal']['min'])")
+          LAT=$(python3 -c "import json;print(json.load(open('version.json'))['signal']['latest'])")
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add version.json
-          git commit -m "번호판을 릴리스와 맞춤 (1.0.${REL})"
+          git commit -m "번호판 1.0.${LAT} (강제 업데이트 선 ${MIN})"
           git push
-          echo "번호판을 1.0.${REL} 로 고쳤습니다."
+          echo "번호판: 최신 1.0.${LAT} · 강제 업데이트 선 ${MIN}"

@@ -893,7 +893,7 @@ jobs:
       # ⚠️ 비밀값 PLAY_SERVICE_ACCOUNT_JSON 이 없으면 **조용히 건너뛴다.**
       # ⚠️ 기본 트랙은 internal 이다. 사람이 안 보는 사이 production 으로
       #    나가면 깨진 판이 전 사용자에게 퍼진다. production 은 저장소
-      #    변수 PLAY_TRACK 으로 **일부러** 켜야 하고, 그때도 20%씩 나간다.
+      #    변수 PLAY_TRACK 으로 **일부러** 켜야 한다.
       # ⚠️ 실패해도 빌드를 깨뜨리지 않는다 — 설치 파일은 이미 올라가 있다.
       - name: 플레이스토어에 올리기
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
@@ -909,8 +909,8 @@ jobs:
                                          || secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           # ⚠️ 기본이 production 이다. 신님이 "스토어에 등록 없이 자동으로
           #    뿌려달라" 고 하셨고, 이 세션을 보지 않으신다. 그래도 한 번에
-          #    다 뿌리지는 않는다 — 아래 PLAY_FRACTION 으로 20%씩 나간다.
-          #    줄이시려면 변수 SIGNAL_PLAY_TRACK=internal.
+          #    100% 로 뿌린다(신님 지시, 2026-12-07). 좁히시려면 변수
+          #    SIGNAL_PLAY_FRACTION=0.2, 아예 끄려면 SIGNAL_PLAY_TRACK=internal.
           PLAY_TRACK: ${{ vars.SIGNAL_PLAY_TRACK || vars.PLAY_TRACK || 'production' }}
           PLAY_FRACTION: ${{ vars.SIGNAL_PLAY_FRACTION || vars.PLAY_FRACTION }}
         run: |
@@ -955,10 +955,53 @@ jobs:
               echo "트랙: \`${PLAY_TRACK:-internal}\`."
               if [ "${PLAY_TRACK:-internal}" != "production" ]; then
                 echo "⚠️ **진짜 사용자에게는 아직 안 갑니다.** 변수"
-                echo "\`SIGNAL_PLAY_TRACK=production\` 을 넣으시면 20%씩 나갑니다."
+                echo "\`SIGNAL_PLAY_TRACK=production\` 을 넣으시면 나갑니다."
               fi
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+      # ── 스토어로 정말 나갔는지 확인한다 ─────────────────────────
+      # ⚠️ 왜 **빌드를 깨뜨리면서까지** 확인하나: 업로드 단계는
+      #    continue-on-error 라서, 실패해도 빌드는 초록색이다. 그러면
+      #    성공한 빌드의 로그를 지우는 워크플로가 **왜 안 나갔는지까지
+      #    같이 지운다.** 1.0.409 가 실제로 그렇게 됐다 — 릴리스에는
+      #    있고 플레이에는 없고, 아무도 몰랐다(2026-12-07).
+      #    그래서 안 나갔으면 **일부러 빨갛게 만든다.** 설치 파일은 이미
+      #    릴리스에 올라가 있으니 잃는 것은 없다.
+      - name: 스토어 업로드 확인
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+        env:
+          BUILD_NO: ${{ env.BUILD_NO }}
+          PLAY_PACKAGE: com.shin.signalalert
+          PLAY_TRACK: ${{ vars.SIGNAL_PLAY_TRACK || vars.PLAY_TRACK || 'production' }}
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.SIGNAL_PLAY_SERVICE_ACCOUNT_JSON
+                                         || secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -e
+          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ] && [ -f secrets/play.json ]; then
+            echo "::add-mask::$(python3 -c "import json;print(json.load(open('secrets/play.json'))['private_key'])" 2>/dev/null || true)"
+            PLAY_SERVICE_ACCOUNT_JSON=$(cat secrets/play.json); export PLAY_SERVICE_ACCOUNT_JSON
+          fi
+          # 키가 없으면 애초에 올릴 수 없다 — 위에서 이미 경고했다.
+          [ -n "$PLAY_SERVICE_ACCOUNT_JSON" ] || exit 0
+          # 올릴 AAB 가 없었으면 확인할 것도 없다.
+          ls out/signal-*-store-upload.aab >/dev/null 2>&1 || exit 0
+          LIVE=$(python3 tools/play_live.py 2>/dev/null | head -1)
+          echo "플레이 ${PLAY_TRACK} = ${LIVE:-?} / 이번 판 = ${BUILD_NO}"
+          if [ "$LIVE" = "$BUILD_NO" ]; then
+            echo "- 스토어에 **${BUILD_NO}** 가 올라갔습니다." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          {
+            echo "## ❌ 스토어로 나가지 않았습니다"
+            echo
+            echo "릴리스에는 \`1.0.${BUILD_NO}\` 이 있지만 플레이"
+            echo "\`${PLAY_TRACK}\` 트랙은 \`${LIVE:-모름}\` 입니다."
+            echo "**스토어로 깐 사용자에게는 이 판이 가지 않습니다.**"
+            echo "위 '플레이스토어에 올리기' 단계의 로그를 보세요."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::스토어 업로드 실패 — 플레이 ${PLAY_TRACK}=${LIVE:-모름}, 이번 판=${BUILD_NO}"
+          exit 1
+
 
       # ── 공개 '번호판' ────────────────────────────────────────────
       # ⚠️ 왜 필요한가: 플레이스토어로 깔린 앱은 **스토어만** 바꿀 수 있다.
@@ -1085,7 +1128,7 @@ jobs:
           # ⚠️ **플레이에 다 퍼진 판**이 있으면 그것까지 막는다. 그 판은
           #    모든 사용자가 받을 수 있으므로 막아도 잠기지 않는다.
           #    날짜로 어림잡는 것보다 이쪽이 확실하다.
-          # ⚠️ 단계적 배포(20%) 중인 판은 세지 않는다(play_live.py).
+          # ⚠️ 단계적 배포 중인 판은 세지 않는다(play_live.py).
           # ⚠️ 못 읽으면 0 — 모르면 막지 않는다.
           live = _num(os.environ.get("PLAY_LIVE_NO"))
           auto = live

@@ -45,6 +45,10 @@ jobs:
   idea:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      applied: ${{ steps.apply.outputs.applied }}
+      title: ${{ steps.apply.outputs.title }}
+      sha: ${{ steps.push.outputs.sha }}
     steps:
       - name: 비공개 저장소 가져오기
         uses: actions/checkout@v4
@@ -116,68 +120,43 @@ jobs:
           echo "::error::아이디어 붙이기 실패 — 빌드하지 않습니다."
           exit 1
 
-      - name: 빌드 돌리기 (플레이까지 자동으로 나간다)
-        if: steps.apply.outputs.code == '0' && inputs.dry_run != 'yes'
-        id: build
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -e
-          BEFORE=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/build.yml/runs?per_page=1" \
-                     --jq '.workflow_runs[0].id // 0')
-          gh api -X POST \
-            "repos/${GITHUB_REPOSITORY}/actions/workflows/build.yml/dispatches" \
-            -f ref=main
-          # ⚠️ 방금 만들어진 실행을 **집어내야** 한다. 바로 묻지 말고
-          #    조금 기다린다 — 깃허브가 실행을 만드는 데 몇 초 걸린다.
-          RUN=0
-          for i in $(seq 1 20); do
-            sleep 6
-            ID=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/build.yml/runs?per_page=1" \
-                   --jq '.workflow_runs[0].id // 0')
-            if [ "$ID" != "$BEFORE" ] && [ "$ID" != "0" ]; then RUN="$ID"; break; fi
-          done
-          if [ "$RUN" = "0" ]; then
-            echo "::error::빌드를 시작했지만 실행을 찾지 못했습니다."
-            echo "id=" >> "$GITHUB_OUTPUT"; exit 1
-          fi
-          echo "id=$RUN" >> "$GITHUB_OUTPUT"
-          echo "빌드: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${RUN}"
-          # 끝날 때까지 본다(최대 50분).
-          for i in $(seq 1 100); do
-            S=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN}" --jq .status)
-            [ "$S" = "completed" ] && break
-            sleep 30
-          done
-          C=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN}" --jq .conclusion)
-          echo "결과: $C"
-          echo "conclusion=$C" >> "$GITHUB_OUTPUT"
-          {
-            echo "## 오늘 넣은 것"
-            echo
-            echo "- **${{ steps.apply.outputs.title }}**"
-            echo "- 빌드: [$C](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${RUN})"
-          } >> "$GITHUB_STEP_SUMMARY"
-          [ "$C" = "success" ]
+  # ⚠️ 빌드를 `uses:` 로 **직접 부른다.** 예전에는 gh 로 dispatch 를 했는데
+  #    기본 토큰으로는 403 이 났고(실행 #1), 설령 권한을 줘도 깃허브는 기본
+  #    토큰이 띄운 이벤트로 **새 실행을 만들지 않는다**(재귀 방지).
+  #    직접 부르면 토큰도 폴링도 필요 없고, 끝날 때까지 기다려 준다.
+  build:
+    needs: idea
+    if: needs.idea.outputs.applied == 'yes' && inputs.dry_run != 'yes'
+    uses: ./.github/workflows/build.yml
+    secrets: inherit
 
-      # ⚠️ 빌드가 깨졌으면 **되돌린다.** 깨진 main 을 두면 다음 날
-      #    아이디어까지 같이 못 나가고, 그날치 배포도 없다.
-      #    되돌리기는 revert 로 한다 — main 의 역사를 다시 쓰지 않는다.
-      - name: 빌드가 깨졌으면 되돌린다
-        if: failure() && steps.push.outputs.sha != '' && steps.build.outputs.conclusion != 'success'
+  # ⚠️ 빌드가 깨졌으면 **되돌린다.** 깨진 main 을 두면 다음 날 아이디어까지
+  #    같이 못 나가고 그날치 배포도 없다. revert 로 한다 — main 의 역사를
+  #    다시 쓰지 않는다(force-push 하지 않는다).
+  revert:
+    needs: [idea, build]
+    if: always() && needs.idea.outputs.sha != '' && needs.build.result == 'failure'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: tlsgusdlf33/autotrader
+          ref: main
+          token: ${{ secrets.AUTOTRADER_TOKEN }}
+      - name: 되돌리기
         run: |
           set -e
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git fetch origin main
-          git reset --hard origin/main
-          git revert --no-edit "${{ steps.push.outputs.sha }}" || {
+          git revert --no-edit "${{ needs.idea.outputs.sha }}" || {
             echo "::error::되돌리기도 실패했습니다 — 사람이 봐야 합니다."; exit 1; }
           git push
           {
             echo "## ⚠️ 빌드가 깨져서 되돌렸습니다"
             echo
-            echo "넣은 아이디어: **${{ steps.apply.outputs.title }}**"
+            echo "넣은 아이디어: **${{ needs.idea.outputs.title }}**"
             echo "main 은 넣기 전 상태로 돌아갔습니다. 사용자에게는"
-            echo "아무것도 나가지 않았습니다."
+            echo "아무것도 나가지 않았습니다. 그 아이디어는"
+            echo "\`ideas/done/\` 에 '넣음' 으로 적혀 있으니, 다시 넣으려면"
+            echo "\`ideas/queue/\` 로 옮겨 주세요."
           } >> "$GITHUB_STEP_SUMMARY"

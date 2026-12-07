@@ -1317,16 +1317,22 @@ jobs:
           #    지나야 선으로 쓴다. 서버가 없으니 번호판이 기록이다.
           hours = int(os.environ.get("PLAY_LIVE_HOURS") or 24)
           live_no, live_since = _num(prev.get("live_no")), str(prev.get("live_since") or "")
-          if live != live_no or not live_since:
-              live_no, live_since = live, stamp
+          # ⚠️ **빌드는 이 두 값을 고치지 않는다.** 빌드는 방금 올린 판을
+          #    빼고 묻기 때문에(PLAY_SKIP_NO) 늘 한 판 뒤처진 값, 때로는
+          #    0 을 본다. 그걸로 다시 적으면 매일 빌드가 돌 때마다 시계가
+          #    0 으로 돌아가고 **강제 업데이트가 영원히 안 켜진다.**
+          #    묻고 적는 일은 공개 저장소의 'sync-version.yml' 이 세 시간마다
+          #    한다(그쪽은 빼지 않고 묻는다). 여기서는 받아 적힌 값으로
+          #    선만 계산한다.
           try:
               since = datetime.datetime.strptime(
                   live_since, "%Y-%m-%dT%H:%M:%SZ").replace(
                   tzinfo=datetime.timezone.utc)
           except Exception:                                  # noqa: BLE001
-              since = now
-              live_since = stamp
-          ripe = live if (now - since) >= datetime.timedelta(hours=hours) else 0
+              since = now          # ⚠️ 모르면 '방금' 으로 본다 = 안 막는다
+          # ⚠️ **받아 적힌 live_no 로** 센다. 빌드가 지금 물어본 값(live)은
+          #    방금 올린 판을 뺀 것이어서 한 판 뒤처지거나 0 이다.
+          ripe = live_no if (now - since) >= datetime.timedelta(hours=hours) else 0
           auto = ripe
           if (os.environ.get("PLAY_TRACK") or "").strip() == "production":
               days = int(os.environ.get("FORCE_AFTER_DAYS") or 14)

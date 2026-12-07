@@ -1029,6 +1029,11 @@ jobs:
           PLAY_TRACK: ${{ vars.SIGNAL_PLAY_TRACK || vars.PLAY_TRACK || 'production' }}
           FORCE_AFTER_DAYS: ${{ vars.SIGNAL_FORCE_AFTER_DAYS
                                 || vars.FORCE_AFTER_DAYS }}
+          # ⚠️ 플레이에 올린 판이 **몇 시간 지나야** 강제 업데이트 선으로
+          #    쓰이는가(기본 24). 0 에 가깝게 줄이면 심사 중인 판으로
+          #    막아서 모두의 앱이 닫힐 수 있다.
+          PLAY_LIVE_HOURS: ${{ vars.SIGNAL_PLAY_LIVE_HOURS
+                               || vars.PLAY_LIVE_HOURS }}
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.SIGNAL_PLAY_SERVICE_ACCOUNT_JSON
                                          || secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           PLAY_PACKAGE: com.shin.signalalert
@@ -1131,7 +1136,27 @@ jobs:
           # ⚠️ 단계적 배포 중인 판은 세지 않는다(play_live.py).
           # ⚠️ 못 읽으면 0 — 모르면 막지 않는다.
           live = _num(os.environ.get("PLAY_LIVE_NO"))
-          auto = live
+
+          # ── 그 판이 **언제부터** 깔 수 있었나 ────────────────────
+          # ⚠️ 플레이는 올리는 순간 'completed 100%' 가 된다. 하지만
+          #    구글 심사와 실제 배포에는 몇 시간~며칠이 걸린다. 올린 지
+          #    10분 된 판으로 막으면 **아무도 받을 수 없는데 모두의 앱이
+          #    닫힌다.** 그래서 같은 번호가 그 자리에 얼마나 있었는지를
+          #    번호판에 적어두고(live_no·live_since), 기본 24시간이
+          #    지나야 선으로 쓴다. 서버가 없으니 번호판이 기록이다.
+          hours = int(os.environ.get("PLAY_LIVE_HOURS") or 24)
+          live_no, live_since = _num(prev.get("live_no")), str(prev.get("live_since") or "")
+          if live != live_no or not live_since:
+              live_no, live_since = live, stamp
+          try:
+              since = datetime.datetime.strptime(
+                  live_since, "%Y-%m-%dT%H:%M:%SZ").replace(
+                  tzinfo=datetime.timezone.utc)
+          except Exception:                                  # noqa: BLE001
+              since = now
+              live_since = stamp
+          ripe = live if (now - since) >= datetime.timedelta(hours=hours) else 0
+          auto = ripe
           if (os.environ.get("PLAY_TRACK") or "").strip() == "production":
               days = int(os.environ.get("FORCE_AFTER_DAYS") or 14)
               edge = now - datetime.timedelta(days=days)
@@ -1155,6 +1180,10 @@ jobs:
               "version_name": f"1.0.{latest}",
               "built_at": now.strftime("%Y-%m-%d %H:%M UTC"),
               "note": str(d.get("note", "")),
+              # ⚠️ 다음 빌드가 "이 판이 얼마나 오래 깔 수 있었나" 를
+              #    알 수 있게 들고 다닌다. 지우면 선이 영원히 안 올라간다.
+              "live_no": live_no,
+              "live_since": live_since,
               "history": hist,
           }}, ensure_ascii=False, indent=1))
           PY

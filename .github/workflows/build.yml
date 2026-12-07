@@ -14,6 +14,12 @@ name: Build APK
 #      github.repository 는 부른 쪽(공개 저장소)을 가리키기 때문이다.
 #    · 그 권한은 AUTOTRADER_TOKEN 비밀값으로 들어온다. 여기서 직접 돌 때는
 #      기본 토큰으로 떨어지게 둔다.
+# ⚠️ **밀어도 저절로 돌지 않는다.** 빌드는 공개 저장소에서 돈다(신님 지시,
+#    2026-12-07). 여기서도 밀 때마다 돌게 두었더니 빌드가 두 길로 돌면서
+#    서로를 밟았다 — 공개 저장소 빌드가 이쪽 빌드가 올려둔 쓸 수 있는 AAB 를
+#    릴리스에서 지우고, 번호판에는 더 낮은 번호가 쓰였다(1.0.416 → 419,
+#    번호판 412 / 플레이 422). 돌리는 쪽은 **한 곳**이어야 한다.
+#    급할 때는 Actions → Build APK → Run workflow 로 여기서도 돌릴 수 있다.
 on:
   workflow_dispatch:
 
@@ -649,6 +655,32 @@ jobs:
           #    자동매매앱(위 build 작업)은 AGP 8.7.3 이라 8.9 그대로 쓴다.
           gradle-version: '8.11.1'
 
+      - name: 비공개 저장소의 서명키 파일 읽기
+        id: keyfile
+        run: |
+          set -e
+          D=secrets
+          if [ -f "$D/signal.jks.b64" ]; then
+            {
+              echo "SIGNAL_KEYSTORE_BASE64<<__EOF__"
+              tr -d '\r\n' < "$D/signal.jks.b64"
+              echo
+              echo "__EOF__"
+            } >> "$GITHUB_ENV"
+            echo "::add-mask::$(cat "$D/signal.key.pw" 2>/dev/null | tr -d '\r\n')" || true
+            echo "비공개 저장소의 서명키 파일을 읽었습니다."
+          fi
+          # 비밀번호·별칭·주인코드도 같은 자리에서 읽는다. 로그에 찍히지
+          # 않도록 add-mask 를 **값을 쓰기 전에** 건다.
+          for f in signal.key.pw:FILE_SIGNAL_PW signal.key.alias:FILE_SIGNAL_ALIAS owner.code:FILE_OWNER_CODE; do
+            name="${f%%:*}"; var="${f##*:}"
+            if [ -f "$D/$name" ]; then
+              v=$(tr -d '\r\n' < "$D/$name")
+              echo "::add-mask::$v"
+              echo "$var=$v" >> "$GITHUB_ENV"
+            fi
+          done
+
       - name: 서명 키 준비 (비밀값이 있으면 그것을 쓴다)
         env:
           # ⚠️ 이 앱은 **스토어에 파는 앱**이라 자동매매앱과 **다른 키**를 쓰는 것이
@@ -991,7 +1023,8 @@ jobs:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.SIGNAL_PLAY_SERVICE_ACCOUNT_JSON
                                          || secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           GH_TOKEN: ${{ secrets.AUTOTRADER_TOKEN || github.token }}
-          SIGNAL_KEYSTORE_BASE64: ${{ secrets.SIGNAL_KEYSTORE_BASE64 }}
+          SIGNAL_KEYSTORE_BASE64: ${{ secrets.SIGNAL_KEYSTORE_BASE64
+                                     || env.SIGNAL_KEYSTORE_BASE64 }}
         run: |
           set -e
           if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ] && [ -f secrets/play.json ]; then

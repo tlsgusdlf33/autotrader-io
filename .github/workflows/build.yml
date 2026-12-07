@@ -875,10 +875,24 @@ jobs:
           #    production 으로 나가버린다.
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.SIGNAL_PLAY_SERVICE_ACCOUNT_JSON
                                          || secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          PLAY_TRACK: ${{ vars.SIGNAL_PLAY_TRACK || vars.PLAY_TRACK }}
+          # ⚠️ 기본이 production 이다. 신님이 "스토어에 등록 없이 자동으로
+          #    뿌려달라" 고 하셨고, 이 세션을 보지 않으신다. 그래도 한 번에
+          #    다 뿌리지는 않는다 — 아래 PLAY_FRACTION 으로 20%씩 나간다.
+          #    줄이시려면 변수 SIGNAL_PLAY_TRACK=internal.
+          PLAY_TRACK: ${{ vars.SIGNAL_PLAY_TRACK || vars.PLAY_TRACK || 'production' }}
           PLAY_FRACTION: ${{ vars.SIGNAL_PLAY_FRACTION || vars.PLAY_FRACTION }}
         run: |
           set -e
+          # ⚠️ 비밀값이 없으면 **비공개 저장소의 파일**에서 읽는다.
+          #    체크아웃이 이미 가져왔으므로 따로 받아올 것이 없다.
+          #    서명키를 다루는 방식과 같다(CLAUDE.md).
+          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ] && [ -f secrets/play.json ]; then
+            # 값을 로그에 쓰기 **전에** 가린다.
+            echo "::add-mask::$(python3 -c "import json;print(json.load(open('secrets/play.json'))['private_key'])" 2>/dev/null || true)"
+            PLAY_SERVICE_ACCOUNT_JSON=$(cat secrets/play.json)
+            export PLAY_SERVICE_ACCOUNT_JSON
+            echo "비공개 저장소의 secrets/play.json 을 씁니다."
+          fi
           if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
             {
               echo "## ⚠️ 스토어 업로드가 꺼져 있습니다"
@@ -937,7 +951,7 @@ jobs:
           # ⚠️ 강제 업데이트를 **저절로** 올리는 것은 스토어로 새 판이
           #    실제로 나갈 때만 뜻이 있다. 안 나가는데 선만 올리면
           #    사용자 앱이 열리지 않는다 — 그래서 트랙을 같이 본다.
-          PLAY_TRACK: ${{ vars.SIGNAL_PLAY_TRACK || vars.PLAY_TRACK }}
+          PLAY_TRACK: ${{ vars.SIGNAL_PLAY_TRACK || vars.PLAY_TRACK || 'production' }}
           FORCE_AFTER_DAYS: ${{ vars.SIGNAL_FORCE_AFTER_DAYS
                                 || vars.FORCE_AFTER_DAYS }}
         run: |

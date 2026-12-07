@@ -1014,7 +1014,8 @@ jobs:
             export PLAY_SERVICE_ACCOUNT_JSON
           fi
           pip install -q google-auth >/dev/null 2>&1 || true
-          LIVE=$(python3 tools/play_live.py 2>/dev/null | head -1)
+          # ⚠️ 방금 올린 판으로는 막지 않는다 — 아직 아무도 못 받았을 수 있다.
+          LIVE=$(PLAY_SKIP_NO="$BUILD_NO" python3 tools/play_live.py 2>/dev/null | head -1)
           echo "플레이에 다 퍼진 판: ${LIVE:-0}"
           export PLAY_LIVE_NO="${LIVE:-0}"
           python3 - <<'PY' > version.json

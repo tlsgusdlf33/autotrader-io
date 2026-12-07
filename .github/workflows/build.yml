@@ -942,10 +942,18 @@ jobs:
           fi
           pip install -q google-auth >/dev/null 2>&1 || true
           AAB=$(ls out/signal-*-store-upload.aab 2>/dev/null | head -1 || true)
+          # ⚠️ 왜 건너뛰었는지를 **파일로** 남긴다. 성공한 빌드의 로그는
+          #    지워지므로, 로그에만 적으면 나중에 알 길이 없다
+          #    (1.0.409 가 그렇게 묻혔다).
+          { echo "이번 판: 1.0.${BUILD_NO}"
+            echo "out/ 안의 AAB: $(ls out/*.aab 2>/dev/null | tr '\n' ' ')"
+            echo "고른 AAB: ${AAB:-없음}"
+          } > play.log
           if [ -z "$AAB" ]; then
-            echo "업로드용 AAB 가 없습니다 — 건너뜁니다."; exit 0
+            echo "업로드용 AAB 가 없습니다 — 건너뜁니다." | tee -a play.log
+            exit 0
           fi
-          python3 tools/play_upload.py "$AAB" | tee play.log
+          python3 tools/play_upload.py "$AAB" 2>&1 | tee -a play.log
           {
             echo "## 플레이스토어"
             echo
@@ -975,17 +983,35 @@ jobs:
           PLAY_TRACK: ${{ vars.SIGNAL_PLAY_TRACK || vars.PLAY_TRACK || 'production' }}
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.SIGNAL_PLAY_SERVICE_ACCOUNT_JSON
                                          || secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          GH_TOKEN: ${{ secrets.AUTOTRADER_TOKEN || github.token }}
         run: |
           set -e
           if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ] && [ -f secrets/play.json ]; then
             echo "::add-mask::$(python3 -c "import json;print(json.load(open('secrets/play.json'))['private_key'])" 2>/dev/null || true)"
             PLAY_SERVICE_ACCOUNT_JSON=$(cat secrets/play.json); export PLAY_SERVICE_ACCOUNT_JSON
           fi
-          # 키가 없으면 애초에 올릴 수 없다 — 위에서 이미 경고했다.
-          [ -n "$PLAY_SERVICE_ACCOUNT_JSON" ] || exit 0
-          # 올릴 AAB 가 없었으면 확인할 것도 없다.
-          ls out/signal-*-store-upload.aab >/dev/null 2>&1 || exit 0
           LIVE=$(python3 tools/play_live.py 2>/dev/null | head -1)
+          # ⚠️ 진단을 **릴리스에 올린다.** 성공한 빌드의 로그는 지워진다.
+          #    이 파일만 보면 왜 안 나갔는지 알 수 있다.
+          { echo "# 플레이 업로드 기록 ($(date -u '+%Y-%m-%d %H:%M UTC'))"
+            echo "이번 판        : 1.0.${BUILD_NO}"
+            echo "플레이 ${PLAY_TRACK} : ${LIVE:-모름}"
+            echo "서비스계정 키  : $([ -n "$PLAY_SERVICE_ACCOUNT_JSON" ] && echo 있음 || echo 없음)"
+            echo "secrets/play.json : $([ -f secrets/play.json ] && echo 있음 || echo 없음)"
+            echo "실행           : ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo
+            echo "--- 업로드 단계가 남긴 것 ---"
+            cat play.log 2>/dev/null || echo "(play.log 없음 — 업로드 단계가 아예 안 돌았다)"
+          } > play-report.txt
+          gh release upload latest play-report.txt --clobber \
+            -R "${SRC_REPO:-tlsgusdlf33/autotrader}" 2>/dev/null \
+            || echo "::warning::play-report.txt 를 릴리스에 올리지 못했습니다."
+          sed 's/^/    /' play-report.txt >> "$GITHUB_STEP_SUMMARY"
+          # 키가 없으면 애초에 올릴 수 없다 — 위에서 이미 경고했다.
+          [ -n "$PLAY_SERVICE_ACCOUNT_JSON" ] || { echo "::error::플레이 키가 없어 업로드를 못 했습니다."; exit 1; }
+          # 올릴 AAB 가 없었으면 확인할 것도 없다.
+          ls out/signal-*-store-upload.aab >/dev/null 2>&1 \
+            || { echo "::error::업로드용 AAB 가 없습니다 — 전용 업로드 키를 확인하세요."; exit 1; }
           echo "플레이 ${PLAY_TRACK} = ${LIVE:-?} / 이번 판 = ${BUILD_NO}"
           if [ "$LIVE" = "$BUILD_NO" ]; then
             echo "- 스토어에 **${BUILD_NO}** 가 올라갔습니다." >> "$GITHUB_STEP_SUMMARY"

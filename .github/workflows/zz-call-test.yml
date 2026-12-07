@@ -1,0 +1,7 @@
+name: 부르기 시험
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+    secrets: inherit

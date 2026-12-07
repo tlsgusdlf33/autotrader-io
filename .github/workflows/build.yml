@@ -870,19 +870,26 @@ jobs:
           #    어느 것을 올렸는지 알 수가 없다 — 콘솔은 같은 버전을 두 번
           #    받지 않으므로, 올리다 막혔을 때 이름만 보고 가려야 한다.
           V="1.0.${BUILD_NO}"
+          # ⚠️ 전용 업로드 키가 **없는 저장소에서는 AAB 를 릴리스에 올리지
+          #    않는다.** 올려도 못 쓰는 파일인데, 아래 '옛 AAB 지우기' 가
+          #    **키를 가진 빌드가 올려둔 쓸 수 있는 AAB 를 지워버린다.**
+          #    2026-12-07에 실제로 그랬다: 공개 저장소 빌드가
+          #    signal-1.0.416-store-upload.aab 를 지우고
+          #    signal-1.0.419-DO-NOT-UPLOAD.aab 를 올려놨다.
+          #    빌드가 두 곳(비공개·공개)에서 같이 돌기 때문에 생긴 일이다.
           if [ -n "$SIGNAL_KEYSTORE_BASE64" ]; then
             cp sig/app/build/outputs/bundle/release/*.aab "out/signal-$V-store-upload.aab"
+            # 예전 버전의 AAB 는 지운다. 이름이 버전마다 달라서 쌓이면
+            # 릴리스가 AAB 목록으로 뒤덮인다. 지금 올릴 것만 남긴다.
+            gh release view latest --json assets --jq '.assets[].name' 2>/dev/null \
+              | grep -E '^signal.*\.aab$' | while read -r a; do
+                  [ -f "out/$a" ] && continue
+                  gh release delete-asset latest "$a" -y 2>/dev/null \
+                    && echo "릴리스에서 지웠습니다: $a" || true
+                done
           else
-            cp sig/app/build/outputs/bundle/release/*.aab "out/signal-$V-DO-NOT-UPLOAD.aab"
+            echo "::warning::전용 업로드 키가 없어 AAB 를 릴리스에 올리지 않습니다. 키를 가진 빌드(비공개 저장소)가 올린 것을 그대로 둡니다."
           fi
-          # 예전 버전의 AAB 는 지운다. 이름이 버전마다 달라서 쌓이면
-          # 릴리스가 AAB 목록으로 뒤덮인다. 지금 올릴 것만 남긴다.
-          gh release view latest --json assets --jq '.assets[].name' 2>/dev/null \
-            | grep -E '^signal.*\.aab$' | while read -r a; do
-                [ -f "out/$a" ] && continue
-                gh release delete-asset latest "$a" -y 2>/dev/null \
-                  && echo "릴리스에서 지웠습니다: $a" || true
-              done
           ls -lh out/
           gh release upload latest out/* --clobber
           echo "받는 곳: https://github.com/${{ env.SRC_REPO }}/releases/latest"
@@ -984,6 +991,7 @@ jobs:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.SIGNAL_PLAY_SERVICE_ACCOUNT_JSON
                                          || secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           GH_TOKEN: ${{ secrets.AUTOTRADER_TOKEN || github.token }}
+          SIGNAL_KEYSTORE_BASE64: ${{ secrets.SIGNAL_KEYSTORE_BASE64 }}
         run: |
           set -e
           if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ] && [ -f secrets/play.json ]; then
@@ -1007,9 +1015,15 @@ jobs:
             -R "${SRC_REPO:-tlsgusdlf33/autotrader}" 2>/dev/null \
             || echo "::warning::play-report.txt 를 릴리스에 올리지 못했습니다."
           sed 's/^/    /' play-report.txt >> "$GITHUB_STEP_SUMMARY"
-          # 키가 없으면 애초에 올릴 수 없다 — 위에서 이미 경고했다.
+          # ⚠️ 전용 업로드 키가 **없는 저장소**는 애초에 스토어로 내보내는
+          #    쪽이 아니다. 여기서 깨뜨리면 아무 잘못도 없는 빌드가
+          #    매번 빨개진다 — 키를 가진 빌드(비공개 저장소)가 올린다.
+          if [ -z "$SIGNAL_KEYSTORE_BASE64" ]; then
+            echo "::warning::전용 업로드 키가 없는 빌드입니다 — 스토어 업로드는 키를 가진 빌드가 합니다."
+            exit 0
+          fi
+          # 여기까지 왔으면 이 빌드가 올려야 할 차례다. 못 올렸으면 깨뜨린다.
           [ -n "$PLAY_SERVICE_ACCOUNT_JSON" ] || { echo "::error::플레이 키가 없어 업로드를 못 했습니다."; exit 1; }
-          # 올릴 AAB 가 없었으면 확인할 것도 없다.
           ls out/signal-*-store-upload.aab >/dev/null 2>&1 \
             || { echo "::error::업로드용 AAB 가 없습니다 — 전용 업로드 키를 확인하세요."; exit 1; }
           echo "플레이 ${PLAY_TRACK} = ${LIVE:-?} / 이번 판 = ${BUILD_NO}"

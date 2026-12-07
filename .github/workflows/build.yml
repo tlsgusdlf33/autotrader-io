@@ -954,6 +954,9 @@ jobs:
           PLAY_TRACK: ${{ vars.SIGNAL_PLAY_TRACK || vars.PLAY_TRACK || 'production' }}
           FORCE_AFTER_DAYS: ${{ vars.SIGNAL_FORCE_AFTER_DAYS
                                 || vars.FORCE_AFTER_DAYS }}
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.SIGNAL_PLAY_SERVICE_ACCOUNT_JSON
+                                         || secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          PLAY_PACKAGE: com.shin.signalalert
         run: |
           set -e
           # 지금 번호판을 먼저 받아온다(지난 판들의 날짜가 거기 있다).
@@ -970,6 +973,18 @@ jobs:
                 | sort -n | tail -1)
           echo "릴리스에 올라간 판: ${REL:-못 읽음}"
           export RELEASE_NO="${REL:-0}"
+          # ⚠️ 강제 업데이트 선은 **플레이에 실제로 다 퍼진 판**을 넘지
+          #    않아야 한다. 날짜로 어림잡지 말고 구글에게 직접 묻는다.
+          #    못 물어보면 0 — 모르면 막지 않는다.
+          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ] && [ -f secrets/play.json ]; then
+            echo "::add-mask::$(python3 -c "import json;print(json.load(open('secrets/play.json'))['private_key'])" 2>/dev/null || true)"
+            PLAY_SERVICE_ACCOUNT_JSON=$(cat secrets/play.json)
+            export PLAY_SERVICE_ACCOUNT_JSON
+          fi
+          pip install -q google-auth >/dev/null 2>&1 || true
+          LIVE=$(python3 tools/play_live.py 2>/dev/null | head -1)
+          echo "플레이에 다 퍼진 판: ${LIVE:-0}"
+          export PLAY_LIVE_NO="${LIVE:-0}"
           python3 - <<'PY' > version.json
           import datetime
           import json
@@ -1034,7 +1049,13 @@ jobs:
           #    닫힌다 — 그건 사고다.
           # ⚠️ 바로 올리지 않는다. 기본 14일. 그 사이 문제가 드러나면
           #    사람이 멈출 틈이 있어야 한다.
-          auto = 0
+          # ⚠️ **플레이에 다 퍼진 판**이 있으면 그것까지 막는다. 그 판은
+          #    모든 사용자가 받을 수 있으므로 막아도 잠기지 않는다.
+          #    날짜로 어림잡는 것보다 이쪽이 확실하다.
+          # ⚠️ 단계적 배포(20%) 중인 판은 세지 않는다(play_live.py).
+          # ⚠️ 못 읽으면 0 — 모르면 막지 않는다.
+          live = _num(os.environ.get("PLAY_LIVE_NO"))
+          auto = live
           if (os.environ.get("PLAY_TRACK") or "").strip() == "production":
               days = int(os.environ.get("FORCE_AFTER_DAYS") or 14)
               edge = now - datetime.timedelta(days=days)

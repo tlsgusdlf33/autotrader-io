@@ -57,6 +57,8 @@ jobs:
       # ⚠️ 빌드 번호를 여기서 정한다. GitHub 표현식에는 덧셈이 없어서
       #    (`+` 를 쓰면 워크플로 자체가 안 읽힌다) 셸에서 센다.
       - name: 빌드 번호 정하기
+        env:
+          GH_TOKEN: ${{ secrets.AUTOTRADER_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
           set -e
           if [ "$GITHUB_REPOSITORY" = "$SRC_REPO" ]; then
@@ -64,6 +66,20 @@ jobs:
           else
             N=$(( BUILD_BASE + GITHUB_RUN_NUMBER ))
           fi
+          # ⚠️ **이미 나간 판보다 높아야 한다.** 빌드가 한 길이 아니라서
+          #    내 실행 번호가 늘 최신이 아니다. 낮은 번호로 만들면 플레이가
+          #    "이미 쓴 번호" 라며 **거절한다** — 2026-12-07에 실제로 그랬다
+          #    (내 빌드는 313, 플레이엔 이미 374). 업로드가 조용히 실패했다.
+          #    릴리스에 올라간 가장 높은 판을 보고 그보다 하나 위로 잡는다.
+          REL=$(gh api "repos/${SRC_REPO}/releases/tags/latest" \
+                  --jq '.assets[].name' 2>/dev/null \
+                | sed -n 's/^signal-1\.0\.\([0-9][0-9]*\)-.*\.aab$/\1/p' \
+                | sort -n | tail -1)
+          if [ -n "$REL" ] && [ "$REL" -ge "$N" ]; then
+            echo "이미 나간 판 $REL 보다 낮아서 올립니다 ($N → $((REL + 1)))"
+            N=$(( REL + 1 ))
+          fi
+          echo "빌드 번호: $N"
           echo "BUILD_NO=$N" >> "$GITHUB_ENV"
           echo "빌드 번호 $N (1.0.$N)"
 
@@ -475,6 +491,8 @@ jobs:
       # ⚠️ 빌드 번호를 여기서 정한다. GitHub 표현식에는 덧셈이 없어서
       #    (`+` 를 쓰면 워크플로 자체가 안 읽힌다) 셸에서 센다.
       - name: 빌드 번호 정하기
+        env:
+          GH_TOKEN: ${{ secrets.AUTOTRADER_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
           set -e
           if [ "$GITHUB_REPOSITORY" = "$SRC_REPO" ]; then
@@ -482,6 +500,20 @@ jobs:
           else
             N=$(( BUILD_BASE + GITHUB_RUN_NUMBER ))
           fi
+          # ⚠️ **이미 나간 판보다 높아야 한다.** 빌드가 한 길이 아니라서
+          #    내 실행 번호가 늘 최신이 아니다. 낮은 번호로 만들면 플레이가
+          #    "이미 쓴 번호" 라며 **거절한다** — 2026-12-07에 실제로 그랬다
+          #    (내 빌드는 313, 플레이엔 이미 374). 업로드가 조용히 실패했다.
+          #    릴리스에 올라간 가장 높은 판을 보고 그보다 하나 위로 잡는다.
+          REL=$(gh api "repos/${SRC_REPO}/releases/tags/latest" \
+                  --jq '.assets[].name' 2>/dev/null \
+                | sed -n 's/^signal-1\.0\.\([0-9][0-9]*\)-.*\.aab$/\1/p' \
+                | sort -n | tail -1)
+          if [ -n "$REL" ] && [ "$REL" -ge "$N" ]; then
+            echo "이미 나간 판 $REL 보다 낮아서 올립니다 ($N → $((REL + 1)))"
+            N=$(( REL + 1 ))
+          fi
+          echo "빌드 번호: $N"
           echo "BUILD_NO=$N" >> "$GITHUB_ENV"
           echo "빌드 번호 $N (1.0.$N)"
 

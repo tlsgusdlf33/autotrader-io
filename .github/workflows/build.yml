@@ -78,9 +78,15 @@ jobs:
         id: apply
         run: |
           set +e
-          python3 tools/idea_apply.py | tee apply.log
-          CODE=$?
-          sed 's/^/    /' apply.log >> "$GITHUB_STEP_SUMMARY"
+          # ⚠️ 기록은 **저장소 밖에** 쓴다. 저장소 안에 쓰면 아래 `git add -A`
+          #    가 그것까지 같이 올려서, 고친 것이 하나도 없는 날에도 매일
+          #    "아이디어 넣음:" 빈 커밋이 main 에 쌓인다(2026-12-10에 그랬다).
+          LOG="${RUNNER_TEMP:-/tmp}/apply.log"
+          python3 tools/idea_apply.py | tee "$LOG"
+          # ⚠️ 파이프 뒤의 $? 는 tee 의 것이라 **항상 0 이다.** PIPESTATUS 로
+          #    파이썬이 낸 값을 봐야 한다.
+          CODE="${PIPESTATUS[0]}"
+          sed 's/^/    /' "$LOG" >> "$GITHUB_STEP_SUMMARY"
           # ⚠️ 3 은 '넣을 것이 없다' 는 뜻이다 — 잘못이 아니다.
           #    1 은 붙이다 깨진 것이다. 그때는 빌드하지 않고 멈춘다.
           if [ "$CODE" = "1" ]; then
@@ -110,7 +116,9 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
+          # ⚠️ `git add -A` 로 싸잡지 않는다. 빌드가 남긴 찌꺼기까지 올라간다.
+          git add ideas AutoTrader.zip SignalApp.zip version-floor.json \
+                  docs tools tests .github 2>/dev/null || true
           if git diff --cached --quiet; then
             echo "바뀐 것이 없습니다."
             echo "sha=" >> "$GITHUB_OUTPUT"

@@ -937,6 +937,34 @@ jobs:
       #
       # 그래서 전용 업로드 키(SIGNAL_KEYSTORE_BASE64)가 없으면 **파일 이름부터**
       # 올리면 안 된다고 적어서 내보낸다. 실수로 집어 올릴 수 없게.
+      # ⚠️ 스토어용 AAB 에 설치 권한이 들어 있으면 플레이가 업로드를
+      #    막는다 — 2026-12-14에 403 "Your request install packages
+      #    permission declaration needs to be updated." 로 막혔고, 콘솔에는
+      #    신고할 메뉴조차 없었다. 우리 매니페스트에는 없어도 **라이브러리가
+      #    넣을 수 있어서**, 합쳐진 결과를 여기서 직접 확인한다.
+      #    올리기 전에 막는 것이 낫다 — 올라간 뒤에는 그 표시가 앱에 남는다.
+      - name: AAB 에 설치 권한이 없는지 확인
+        run: |
+          set -e
+          python3 - <<'PY'
+          import re, sys, zipfile
+          from pathlib import Path
+          aabs = sorted(Path("sig/app/build/outputs/bundle/release").glob("*.aab"))
+          if not aabs:
+              print("AAB 가 없습니다 — 건너뜁니다."); sys.exit(0)
+          z = zipfile.ZipFile(aabs[0])
+          b = z.read("base/manifest/AndroidManifest.xml")
+          perms = sorted({p.decode() for p in re.findall(rb"android\.permission\.[A-Z_]+", b)})
+          print("AAB 권한:", ", ".join(perms))
+          bad = [p for p in perms if "REQUEST_INSTALL_PACKAGES" in p]
+          if bad:
+              print("::error::스토어용 AAB 에 " + ", ".join(bad) +
+                    " 가 들어 있습니다. 플레이가 업로드를 막습니다. "
+                    "app/src/release/AndroidManifest.xml 의 tools:node=\"remove\" 를 확인하세요.")
+              sys.exit(1)
+          print("설치 권한 없음 — 올려도 됩니다.")
+          PY
+
       - name: AAB 가 올려도 되는 것인지 표시
         id: aab
         env:

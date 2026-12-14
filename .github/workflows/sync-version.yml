@@ -57,7 +57,28 @@ jobs:
           gh api "repos/${SRC_REPO}/contents/secrets/play.json" \
             --jq .content 2>/dev/null | base64 -d > play.json || true
           if [ -s play.json ]; then
-            echo "::add-mask::$(python3 -c "import json;print(json.load(open('play.json'))['private_key'])" 2>/dev/null || true)"
+            # ⚠️ **한 줄씩** 가린다. add-mask 는 값에 줄바꿈이 있으면
+            #    첫 줄만 명령이 되고 **나머지 줄이 로그에 그대로 찍힌다** —
+            #    2026-12-14 빌드 44·46 에서 플레이 비밀키가 공개 저장소
+            #    로그에 통째로 찍혔다. 그래서 파이썬이 줄마다 명령을 낸다.
+            python3 - "play.json" <<'MASKPY' || true
+            import json, sys
+            try:
+                k = json.load(open(sys.argv[1]))["private_key"]
+            except Exception:
+                sys.exit(0)
+            seen = set()
+            for ln in k.splitlines():
+                ln = ln.strip()
+                # 짧은 줄(-----BEGIN...)은 가릴 값이 아니다.
+                if len(ln) >= 16 and ln not in seen:
+                    seen.add(ln)
+                    print("::add-mask::" + ln)
+            # 한 줄짜리(\n 이 escape 된) 모양도 같이 가린다.
+            one = k.replace("\n", "\\n").strip()
+            if len(one) >= 16:
+                print("::add-mask::" + one)
+            MASKPY
             PLAY_SERVICE_ACCOUNT_JSON=$(cat play.json); export PLAY_SERVICE_ACCOUNT_JSON
           fi
           LIVE=$(python3 tools/play_live.py 2>/dev/null | head -1 || echo 0)

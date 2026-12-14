@@ -1034,6 +1034,32 @@ jobs:
           else
             echo "::warning::전용 업로드 키가 없어 AAB 를 릴리스에 올리지 않습니다. 키를 가진 빌드(비공개 저장소)가 올린 것을 그대로 둡니다."
           fi
+          # ── 매매신호 앱 자동 업데이트용 ───────────────────────
+          # ⚠️ 엔진 zip 을 따로 올려야 앱이 **재설치 없이** 새 신호 로직을
+          #    받을 수 있다. 이것만으로는 실행되지 않는 코드 묶음이다.
+          # ⚠️ 스토어로 깐 앱은 이것을 받지 않는다(SelfUpdate.fromStore).
+          #    구글 정책이라 코드에서 막아뒀다. 이 파일은 APK 로 깐 사람용이다.
+          cp sig/app/src/main/assets/engines/signal.zip out/signal.zip
+          SIG_APK_JSON=""
+          if [ -f out/signal.apk ]; then
+            SIG_APK_JSON="
+            \"apk\": { \"name\": \"signal.apk\", \"sha256\": \"$(sha256sum out/signal.apk | cut -d' ' -f1)\" },"
+          fi
+          cat > out/update-signal.json <<JSON
+          {
+            "version_code": ${BUILD_NO},
+            "version_name": "1.0.${BUILD_NO}",
+            "built_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",${SIG_APK_JSON}
+            "engines": {
+              "bundle_id": ${BUILD_NO},
+              "files": {
+                "signal": { "name": "signal.zip", "sha256": "$(sha256sum out/signal.zip | cut -d' ' -f1)" }
+              }
+            }
+          }
+          JSON
+          echo "── update-signal.json ──"; cat out/update-signal.json
+
           ls -lh out/
           gh release upload latest out/* --clobber
           echo "받는 곳: https://github.com/${{ env.SRC_REPO }}/releases/latest"
@@ -1071,7 +1097,28 @@ jobs:
           #    서명키를 다루는 방식과 같다(CLAUDE.md).
           if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ] && [ -f secrets/play.json ]; then
             # 값을 로그에 쓰기 **전에** 가린다.
-            echo "::add-mask::$(python3 -c "import json;print(json.load(open('secrets/play.json'))['private_key'])" 2>/dev/null || true)"
+            # ⚠️ **한 줄씩** 가린다. add-mask 는 값에 줄바꿈이 있으면
+            #    첫 줄만 명령이 되고 **나머지 줄이 로그에 그대로 찍힌다** —
+            #    2026-12-14 빌드 44·46 에서 플레이 비밀키가 공개 저장소
+            #    로그에 통째로 찍혔다. 그래서 파이썬이 줄마다 명령을 낸다.
+            python3 - "secrets/play.json" <<'MASKPY' || true
+            import json, sys
+            try:
+                k = json.load(open(sys.argv[1]))["private_key"]
+            except Exception:
+                sys.exit(0)
+            seen = set()
+            for ln in k.splitlines():
+                ln = ln.strip()
+                # 짧은 줄(-----BEGIN...)은 가릴 값이 아니다.
+                if len(ln) >= 16 and ln not in seen:
+                    seen.add(ln)
+                    print("::add-mask::" + ln)
+            # 한 줄짜리(\n 이 escape 된) 모양도 같이 가린다.
+            one = k.replace("\n", "\\n").strip()
+            if len(one) >= 16:
+                print("::add-mask::" + one)
+            MASKPY
             PLAY_SERVICE_ACCOUNT_JSON=$(cat secrets/play.json)
             export PLAY_SERVICE_ACCOUNT_JSON
             echo "비공개 저장소의 secrets/play.json 을 씁니다."
@@ -1140,7 +1187,28 @@ jobs:
         run: |
           set -e
           if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ] && [ -f secrets/play.json ]; then
-            echo "::add-mask::$(python3 -c "import json;print(json.load(open('secrets/play.json'))['private_key'])" 2>/dev/null || true)"
+            # ⚠️ **한 줄씩** 가린다. add-mask 는 값에 줄바꿈이 있으면
+            #    첫 줄만 명령이 되고 **나머지 줄이 로그에 그대로 찍힌다** —
+            #    2026-12-14 빌드 44·46 에서 플레이 비밀키가 공개 저장소
+            #    로그에 통째로 찍혔다. 그래서 파이썬이 줄마다 명령을 낸다.
+            python3 - "secrets/play.json" <<'MASKPY' || true
+            import json, sys
+            try:
+                k = json.load(open(sys.argv[1]))["private_key"]
+            except Exception:
+                sys.exit(0)
+            seen = set()
+            for ln in k.splitlines():
+                ln = ln.strip()
+                # 짧은 줄(-----BEGIN...)은 가릴 값이 아니다.
+                if len(ln) >= 16 and ln not in seen:
+                    seen.add(ln)
+                    print("::add-mask::" + ln)
+            # 한 줄짜리(\n 이 escape 된) 모양도 같이 가린다.
+            one = k.replace("\n", "\\n").strip()
+            if len(one) >= 16:
+                print("::add-mask::" + one)
+            MASKPY
             PLAY_SERVICE_ACCOUNT_JSON=$(cat secrets/play.json); export PLAY_SERVICE_ACCOUNT_JSON
           fi
           LIVE=$(python3 tools/play_live.py 2>/dev/null | head -1)
@@ -1242,7 +1310,28 @@ jobs:
           #    않아야 한다. 날짜로 어림잡지 말고 구글에게 직접 묻는다.
           #    못 물어보면 0 — 모르면 막지 않는다.
           if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ] && [ -f secrets/play.json ]; then
-            echo "::add-mask::$(python3 -c "import json;print(json.load(open('secrets/play.json'))['private_key'])" 2>/dev/null || true)"
+            # ⚠️ **한 줄씩** 가린다. add-mask 는 값에 줄바꿈이 있으면
+            #    첫 줄만 명령이 되고 **나머지 줄이 로그에 그대로 찍힌다** —
+            #    2026-12-14 빌드 44·46 에서 플레이 비밀키가 공개 저장소
+            #    로그에 통째로 찍혔다. 그래서 파이썬이 줄마다 명령을 낸다.
+            python3 - "secrets/play.json" <<'MASKPY' || true
+            import json, sys
+            try:
+                k = json.load(open(sys.argv[1]))["private_key"]
+            except Exception:
+                sys.exit(0)
+            seen = set()
+            for ln in k.splitlines():
+                ln = ln.strip()
+                # 짧은 줄(-----BEGIN...)은 가릴 값이 아니다.
+                if len(ln) >= 16 and ln not in seen:
+                    seen.add(ln)
+                    print("::add-mask::" + ln)
+            # 한 줄짜리(\n 이 escape 된) 모양도 같이 가린다.
+            one = k.replace("\n", "\\n").strip()
+            if len(one) >= 16:
+                print("::add-mask::" + one)
+            MASKPY
             PLAY_SERVICE_ACCOUNT_JSON=$(cat secrets/play.json)
             export PLAY_SERVICE_ACCOUNT_JSON
           fi

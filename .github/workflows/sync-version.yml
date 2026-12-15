@@ -54,8 +54,20 @@ jobs:
             --jq .content 2>/dev/null | base64 -d > tools/play_live.py || true
           gh api "repos/${SRC_REPO}/contents/tools/play_upload.py" \
             --jq .content 2>/dev/null | base64 -d > tools/play_upload.py || true
-          gh api "repos/${SRC_REPO}/contents/secrets/play.json" \
-            --jq .content 2>/dev/null | base64 -d > play.json || true
+          # ⚠️ 열쇠 파일 **이름을 못 박지 않는다.** 구글에서 키를 새로 받으면
+          #    signalalert-516707-06a3cf47882f.json 처럼 이름이 매번 다르다.
+          #    secrets/ 를 훑어 .json 을 차례로 받아보고, 서비스계정인 것을
+          #    집는다. (내용은 로그에 찍지 않는다 — 이름만 본다.)
+          for N in $(gh api "repos/${SRC_REPO}/contents/secrets" \
+                       --jq '.[]|select(.name|endswith(".json")).name' 2>/dev/null); do
+            gh api "repos/${SRC_REPO}/contents/secrets/${N}" \
+              --jq .content 2>/dev/null | base64 -d > play.json || true
+            if python3 -c "import json,sys;d=json.load(open('play.json'));sys.exit(0 if d.get('type')=='service_account' else 1)" 2>/dev/null; then
+              echo "열쇠 파일: secrets/${N}"
+              break
+            fi
+            rm -f play.json
+          done
           if [ -s play.json ]; then
             # ⚠️ **한 줄씩** 가린다. add-mask 는 값에 줄바꿈이 있으면
             #    첫 줄만 명령이 되고 **나머지 줄이 로그에 그대로 찍힌다** —

@@ -1123,13 +1123,18 @@ jobs:
           # ⚠️ 비밀값이 없으면 **비공개 저장소의 파일**에서 읽는다.
           #    체크아웃이 이미 가져왔으므로 따로 받아올 것이 없다.
           #    서명키를 다루는 방식과 같다(CLAUDE.md).
-          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ] && [ -f secrets/play.json ]; then
+          # ⚠️ 파일 이름을 못 박지 않는다. 구글에서 키를 새로 받으면
+          #    이름이 signalalert-516707-06a3cf47882f.json 처럼 매번 다르다.
+          #    2026-12-15에 신님이 키를 갈면서 그 이름 그대로 올리셨고,
+          #    'secrets/play.json' 만 보던 빌드는 키가 없다고 멈췄다.
+          PLAY_KEY_FILE=$(python3 tools/play_key.py || true)
+          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ] && [ -n "$PLAY_KEY_FILE" ]; then
             # 값을 로그에 쓰기 **전에** 가린다.
             # ⚠️ **한 줄씩** 가린다. add-mask 는 값에 줄바꿈이 있으면
             #    첫 줄만 명령이 되고 **나머지 줄이 로그에 그대로 찍힌다** —
             #    2026-12-14 빌드 44·46 에서 플레이 비밀키가 공개 저장소
             #    로그에 통째로 찍혔다. 그래서 파이썬이 줄마다 명령을 낸다.
-            python3 - "secrets/play.json" <<'MASKPY' || true
+            python3 - "$PLAY_KEY_FILE" <<'MASKPY' || true
             import json, sys
             try:
                 k = json.load(open(sys.argv[1]))["private_key"]
@@ -1147,9 +1152,9 @@ jobs:
             if len(one) >= 16:
                 print("::add-mask::" + one)
             MASKPY
-            PLAY_SERVICE_ACCOUNT_JSON=$(cat secrets/play.json)
+            PLAY_SERVICE_ACCOUNT_JSON=$(cat "$PLAY_KEY_FILE")
             export PLAY_SERVICE_ACCOUNT_JSON
-            echo "비공개 저장소의 secrets/play.json 을 씁니다."
+            echo "비공개 저장소의 $PLAY_KEY_FILE 을 씁니다."
           fi
           if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
             {
@@ -1214,12 +1219,17 @@ jobs:
                                      || env.SIGNAL_KEYSTORE_BASE64 }}
         run: |
           set -e
-          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ] && [ -f secrets/play.json ]; then
+          # ⚠️ 파일 이름을 못 박지 않는다. 구글에서 키를 새로 받으면
+          #    이름이 signalalert-516707-06a3cf47882f.json 처럼 매번 다르다.
+          #    2026-12-15에 신님이 키를 갈면서 그 이름 그대로 올리셨고,
+          #    'secrets/play.json' 만 보던 빌드는 키가 없다고 멈췄다.
+          PLAY_KEY_FILE=$(python3 tools/play_key.py || true)
+          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ] && [ -n "$PLAY_KEY_FILE" ]; then
             # ⚠️ **한 줄씩** 가린다. add-mask 는 값에 줄바꿈이 있으면
             #    첫 줄만 명령이 되고 **나머지 줄이 로그에 그대로 찍힌다** —
             #    2026-12-14 빌드 44·46 에서 플레이 비밀키가 공개 저장소
             #    로그에 통째로 찍혔다. 그래서 파이썬이 줄마다 명령을 낸다.
-            python3 - "secrets/play.json" <<'MASKPY' || true
+            python3 - "$PLAY_KEY_FILE" <<'MASKPY' || true
             import json, sys
             try:
                 k = json.load(open(sys.argv[1]))["private_key"]
@@ -1237,7 +1247,7 @@ jobs:
             if len(one) >= 16:
                 print("::add-mask::" + one)
             MASKPY
-            PLAY_SERVICE_ACCOUNT_JSON=$(cat secrets/play.json); export PLAY_SERVICE_ACCOUNT_JSON
+            PLAY_SERVICE_ACCOUNT_JSON=$(cat "$PLAY_KEY_FILE"); export PLAY_SERVICE_ACCOUNT_JSON
           fi
           LIVE=$(python3 tools/play_live.py 2>/dev/null | head -1)
           # ⚠️ 진단을 **릴리스에 올린다.** 성공한 빌드의 로그는 지워진다.
@@ -1246,7 +1256,7 @@ jobs:
             echo "이번 판        : 1.0.${BUILD_NO}"
             echo "플레이 ${PLAY_TRACK} : ${LIVE:-모름}"
             echo "서비스계정 키  : $([ -n "$PLAY_SERVICE_ACCOUNT_JSON" ] && echo 있음 || echo 없음)"
-            echo "secrets/play.json : $([ -f secrets/play.json ] && echo 있음 || echo 없음)"
+            echo "열쇠 파일        : ${PLAY_KEY_FILE:-없음}"
             echo "실행           : ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
             echo
             echo "--- 업로드 단계가 남긴 것 ---"
@@ -1337,12 +1347,17 @@ jobs:
           # ⚠️ 강제 업데이트 선은 **플레이에 실제로 다 퍼진 판**을 넘지
           #    않아야 한다. 날짜로 어림잡지 말고 구글에게 직접 묻는다.
           #    못 물어보면 0 — 모르면 막지 않는다.
-          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ] && [ -f secrets/play.json ]; then
+          # ⚠️ 파일 이름을 못 박지 않는다. 구글에서 키를 새로 받으면
+          #    이름이 signalalert-516707-06a3cf47882f.json 처럼 매번 다르다.
+          #    2026-12-15에 신님이 키를 갈면서 그 이름 그대로 올리셨고,
+          #    'secrets/play.json' 만 보던 빌드는 키가 없다고 멈췄다.
+          PLAY_KEY_FILE=$(python3 tools/play_key.py || true)
+          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ] && [ -n "$PLAY_KEY_FILE" ]; then
             # ⚠️ **한 줄씩** 가린다. add-mask 는 값에 줄바꿈이 있으면
             #    첫 줄만 명령이 되고 **나머지 줄이 로그에 그대로 찍힌다** —
             #    2026-12-14 빌드 44·46 에서 플레이 비밀키가 공개 저장소
             #    로그에 통째로 찍혔다. 그래서 파이썬이 줄마다 명령을 낸다.
-            python3 - "secrets/play.json" <<'MASKPY' || true
+            python3 - "$PLAY_KEY_FILE" <<'MASKPY' || true
             import json, sys
             try:
                 k = json.load(open(sys.argv[1]))["private_key"]
@@ -1360,7 +1375,7 @@ jobs:
             if len(one) >= 16:
                 print("::add-mask::" + one)
             MASKPY
-            PLAY_SERVICE_ACCOUNT_JSON=$(cat secrets/play.json)
+            PLAY_SERVICE_ACCOUNT_JSON=$(cat "$PLAY_KEY_FILE")
             export PLAY_SERVICE_ACCOUNT_JSON
           fi
           pip install -q google-auth >/dev/null 2>&1 || true

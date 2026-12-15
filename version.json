@@ -1,12 +1,12 @@
 {
  "signal": {
-  "min": 431,
+  "min": 0,
   "latest": 437,
   "version_name": "1.0.437",
   "built_at": "2026-12-15 09:49 UTC",
   "note": "미국 거래소가 하루 23시간 돕니다 — 한국 낮에도 미국 신호가 올 수 있습니다.",
-  "live_no": 431,
-  "live_since": "2026-12-14T01:07:12Z",
+  "live_no": 437,
+  "live_since": "2026-12-15T15:29:48Z",
   "history": [
    {
     "v": 309,

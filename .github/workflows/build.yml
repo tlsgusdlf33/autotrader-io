@@ -284,12 +284,18 @@ jobs:
           set -e
           D=secrets
           if [ -f "$D/signal.jks.b64" ]; then
+            # ⚠️ 서명키 값도 **쓰기 전에** 가린다. Secrets 로 둘 때는
+            #    깃허브가 알아서 가려줬지만, 파일에서 읽으면 아무도 안
+            #    가려준다. 안 걸면 모든 단계의 env 목록에 통째로 찍힌다
+            #    (2026-12-15에 공개 로그로 실제로 샜다).
+            KS_B64=$(tr -d '\r\n' < "$D/signal.jks.b64")
+            echo "::add-mask::$KS_B64"
             {
               echo "SIGNAL_KEYSTORE_BASE64<<__EOF__"
-              tr -d '\r\n' < "$D/signal.jks.b64"
-              echo
+              echo "$KS_B64"
               echo "__EOF__"
             } >> "$GITHUB_ENV"
+            unset KS_B64
             echo "::add-mask::$(cat "$D/signal.key.pw" 2>/dev/null | tr -d '\r\n')" || true
             echo "비공개 저장소의 서명키 파일을 읽었습니다."
           fi
@@ -773,12 +779,18 @@ jobs:
           set -e
           D=secrets
           if [ -f "$D/signal.jks.b64" ]; then
+            # ⚠️ 서명키 값도 **쓰기 전에** 가린다. Secrets 로 둘 때는
+            #    깃허브가 알아서 가려줬지만, 파일에서 읽으면 아무도 안
+            #    가려준다. 안 걸면 모든 단계의 env 목록에 통째로 찍힌다
+            #    (2026-12-15에 공개 로그로 실제로 샜다).
+            KS_B64=$(tr -d '\r\n' < "$D/signal.jks.b64")
+            echo "::add-mask::$KS_B64"
             {
               echo "SIGNAL_KEYSTORE_BASE64<<__EOF__"
-              tr -d '\r\n' < "$D/signal.jks.b64"
-              echo
+              echo "$KS_B64"
               echo "__EOF__"
             } >> "$GITHUB_ENV"
+            unset KS_B64
             echo "::add-mask::$(cat "$D/signal.key.pw" 2>/dev/null | tr -d '\r\n')" || true
             echo "비공개 저장소의 서명키 파일을 읽었습니다."
           fi
@@ -1134,24 +1146,7 @@ jobs:
             #    첫 줄만 명령이 되고 **나머지 줄이 로그에 그대로 찍힌다** —
             #    2026-12-14 빌드 44·46 에서 플레이 비밀키가 공개 저장소
             #    로그에 통째로 찍혔다. 그래서 파이썬이 줄마다 명령을 낸다.
-            python3 - "$PLAY_KEY_FILE" <<'MASKPY' || true
-            import json, sys
-            try:
-                k = json.load(open(sys.argv[1]))["private_key"]
-            except Exception:
-                sys.exit(0)
-            seen = set()
-            for ln in k.splitlines():
-                ln = ln.strip()
-                # 짧은 줄(-----BEGIN...)은 가릴 값이 아니다.
-                if len(ln) >= 16 and ln not in seen:
-                    seen.add(ln)
-                    print("::add-mask::" + ln)
-            # 한 줄짜리(\n 이 escape 된) 모양도 같이 가린다.
-            one = k.replace("\n", "\\n").strip()
-            if len(one) >= 16:
-                print("::add-mask::" + one)
-            MASKPY
+            python3 tools/play_mask.py "$PLAY_KEY_FILE" || true
             PLAY_SERVICE_ACCOUNT_JSON=$(cat "$PLAY_KEY_FILE")
             export PLAY_SERVICE_ACCOUNT_JSON
             echo "비공개 저장소의 $PLAY_KEY_FILE 을 씁니다."
@@ -1229,24 +1224,7 @@ jobs:
             #    첫 줄만 명령이 되고 **나머지 줄이 로그에 그대로 찍힌다** —
             #    2026-12-14 빌드 44·46 에서 플레이 비밀키가 공개 저장소
             #    로그에 통째로 찍혔다. 그래서 파이썬이 줄마다 명령을 낸다.
-            python3 - "$PLAY_KEY_FILE" <<'MASKPY' || true
-            import json, sys
-            try:
-                k = json.load(open(sys.argv[1]))["private_key"]
-            except Exception:
-                sys.exit(0)
-            seen = set()
-            for ln in k.splitlines():
-                ln = ln.strip()
-                # 짧은 줄(-----BEGIN...)은 가릴 값이 아니다.
-                if len(ln) >= 16 and ln not in seen:
-                    seen.add(ln)
-                    print("::add-mask::" + ln)
-            # 한 줄짜리(\n 이 escape 된) 모양도 같이 가린다.
-            one = k.replace("\n", "\\n").strip()
-            if len(one) >= 16:
-                print("::add-mask::" + one)
-            MASKPY
+            python3 tools/play_mask.py "$PLAY_KEY_FILE" || true
             PLAY_SERVICE_ACCOUNT_JSON=$(cat "$PLAY_KEY_FILE"); export PLAY_SERVICE_ACCOUNT_JSON
           fi
           LIVE=$(python3 tools/play_live.py 2>/dev/null | head -1)
@@ -1357,24 +1335,7 @@ jobs:
             #    첫 줄만 명령이 되고 **나머지 줄이 로그에 그대로 찍힌다** —
             #    2026-12-14 빌드 44·46 에서 플레이 비밀키가 공개 저장소
             #    로그에 통째로 찍혔다. 그래서 파이썬이 줄마다 명령을 낸다.
-            python3 - "$PLAY_KEY_FILE" <<'MASKPY' || true
-            import json, sys
-            try:
-                k = json.load(open(sys.argv[1]))["private_key"]
-            except Exception:
-                sys.exit(0)
-            seen = set()
-            for ln in k.splitlines():
-                ln = ln.strip()
-                # 짧은 줄(-----BEGIN...)은 가릴 값이 아니다.
-                if len(ln) >= 16 and ln not in seen:
-                    seen.add(ln)
-                    print("::add-mask::" + ln)
-            # 한 줄짜리(\n 이 escape 된) 모양도 같이 가린다.
-            one = k.replace("\n", "\\n").strip()
-            if len(one) >= 16:
-                print("::add-mask::" + one)
-            MASKPY
+            python3 tools/play_mask.py "$PLAY_KEY_FILE" || true
             PLAY_SERVICE_ACCOUNT_JSON=$(cat "$PLAY_KEY_FILE")
             export PLAY_SERVICE_ACCOUNT_JSON
           fi

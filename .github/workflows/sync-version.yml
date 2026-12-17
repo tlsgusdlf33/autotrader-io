@@ -128,7 +128,22 @@ jobs:
           #    막으면 **아무도 받을 수 없는데 모두의 앱이 닫힌다.**
           hours = num(os.environ.get("PLAY_LIVE_HOURS")) or 24
           live_no, live_since = num(sig.get("live_no")), str(sig.get("live_since") or "")
+          # ⚠️ 2026-12-17: 매일 새 판이 나가면 live 가 매일 바뀌어 24시간 시계가
+          #    늘 0 으로 돌아가고, min 이 0 으로 **떨어졌다**(12-15 431 → 0).
+          #    그래서 (1) 지난 선은 내리지 않고 (2) 바뀌기 전 판이 24시간 넘게
+          #    깔려 있었으면 그 판을 선으로 쓸 수 있게 한다. 둘 다 이미 플레이에
+          #    24시간 넘게 있던 판이라 '받을 데 없는데 막는' 일은 생기지 않는다.
+          prev_min = num(sig.get("min"))
+          ripe_old = 0
           if live != live_no or not live_since:
+              try:
+                  old = datetime.datetime.strptime(
+                      live_since, "%Y-%m-%dT%H:%M:%SZ").replace(
+                      tzinfo=datetime.timezone.utc)
+                  if live_no and live_no <= live and (now - old) >= datetime.timedelta(hours=hours):
+                      ripe_old = live_no
+              except Exception:                              # noqa: BLE001
+                  pass
               live_no, live_since = live, stamp
           try:
               since = datetime.datetime.strptime(
@@ -140,7 +155,7 @@ jobs:
           sig["live_no"], sig["live_since"] = live_no, live_since
 
           # ⚠️ 받을 수 있는 판보다 높은 선은 **절대** 쓰지 않는다.
-          sig["min"] = min(max(manual, ripe), latest)
+          sig["min"] = min(max(manual, ripe, ripe_old, prev_min), latest)
 
           p.write_text(json.dumps(d, ensure_ascii=False, indent=1) + "\n",
                        encoding="utf-8")

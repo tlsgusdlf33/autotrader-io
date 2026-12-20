@@ -1,12 +1,12 @@
 {
  "signal": {
-  "min": 440,
+  "min": 442,
   "latest": 443,
   "version_name": "1.0.443",
   "built_at": "2026-12-20 15:20 UTC",
   "note": "매수 신호가 많을 때 이름이나 코드로 바로 찾을 수 있습니다.",
-  "live_no": 442,
-  "live_since": "2026-12-19T17:11:48Z",
+  "live_no": 443,
+  "live_since": "2026-12-20T19:24:43Z",
   "history": [
    {
     "v": 309,
